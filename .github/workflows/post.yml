@@ -1,0 +1,42 @@
+name: Post to Instagram
+
+on:
+  schedule:
+    - cron: "0 11 * * *"   # 20:00 Korea time; GitHub may start a few minutes late
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Post this date now (YYYY-MM-DD). Empty = today."
+        required: false
+  push:
+    paths: ["posts/**"]
+
+permissions:
+  contents: write
+
+concurrency: instagram-post
+
+jobs:
+  check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate every scheduled post
+        run: for d in posts/*/; do python3 post.py --check --date "$(basename "$d")"; done
+
+  post:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+        run: python3 post.py ${{ inputs.date && format('--date {0}', inputs.date) || '' }}
+      - name: Record what was posted
+        run: |
+          git add posts/*/.posted 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git -c user.name=ibtalk-bot -c user.email=actions@github.com commit -m "Posted $(date -u +%F)"
+          git push
